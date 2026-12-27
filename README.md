@@ -24,4 +24,4 @@ Open http://127.0.0.1:8787. The build fetches pinned upstream code/data over Git
 Arkh (MIT): https://github.com/Arkh-BR/idleon-leaderboards-tracker/tree/24221ef8953df37f0f4fa0c874fb1af9b4939b53
 Toolbox (GPL-3.0): https://github.com/Morta1/IdleonToolbox/tree/98715aef864cde95d06f69af1b9b5accd0cedfe6
 
-The generated combined distribution includes upstream license notices and is GPL-3.0-compatible. Keep both upstream notices intact. The project uses GPL-3.0-only to accommodate Toolbox reuse. No game assets are bundled deliberately; upstream data is used for calculations.
+The generated combined distribution includes upstream license notices and is GPL-3.0-compatible. Keep both upstream notices intact. The original project source retains the repository’s MIT license; the generated distribution includes GPL-3.0 Toolbox data, so redistribute the combined distribution only in compliance with GPL-3.0 and include its corresponding source and MIT notices. No game assets are bundled deliberately; upstream data is used for calculations.
