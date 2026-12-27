@@ -1,3 +1,9 @@
 node_modules/
 .upstream/
 dist/
+# Never commit personal or test account exports.
+upload/
+saves/
+testdata*.json
+*.save.json
+*.account.json
