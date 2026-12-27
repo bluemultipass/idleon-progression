@@ -1,0 +1,27 @@
+# Idleon Progression
+A local, account-specific progression planner. Damage is the first module; the shared save, inventory, resource overrides, simulations and ranking are intended for future domains (AFK, skilling, production). No cloud account access or credentials.
+
+## Run locally
+Prerequisites: Node.js 20+ and Git. In the cloned project:
+```sh
+npm install
+npm run build
+npm start
+```
+Open http://127.0.0.1:8787. The build fetches pinned upstream code/data over GitHub, then bundles the calculator for a local browser. The running app makes no external network requests. Import Idleon Toolbox **Copy for Support** JSON. Choose a character and normal combat map, then click Find upgrades. Optional resource overrides use raw IDs, e.g. `{"Copper":{"held":10000,"perHour":5000}}`. Data is memory-only, not committed or uploaded.
+
+## First module: damage
+- Recompute baseline and every candidate by mutating one unlocked alchemy bubble or raising a damage-related stamp within its existing cap, with a fresh Arkh state for each simulation. Includes indirect effects that its engine implements. No generic tooltip multipliers substituted for the save.
+- Compare +1 / +5 / +10 / +25 levels, independent gains, conservative nominal resource costs, observed stocks and production estimates. Sort by damage, low effort, time or resource burden. Unknown costs/ETA remain unknown.
+- Scope does not yet include gear, talents, cards, stamp cap raises, cooking or cross-upgrade competition. There is no global optimal plan. Actual discounts, atoms, carry limits and production bottlenecks are not automatically calculated. The price factor is a user assumption; liquids and bits are handled separately. Active time is assumed 2 min per action. Resource gathering waits are added serially, so ETA is a conservative model given supplied rates, not an actual completion forecast. Use in-game prices before buying. Dungeon and runtime forms/buffs are excluded. Some saves may be rejected by strict Arkh migrations; errors are shown instead of fabricated results.
+- No real user save was available for validation. Unit tests verify helper arithmetic and input isolation; a live account comparison and Toolbox damage-engine cross-check remain planned.
+- Special raw IDs are retained because some game item names are placeholders. Sailing, farming, spelunking and other special balances need overrides. The build's cost tables and catalogs are from Toolbox; its full damage engine is not yet integrated.
+
+## Architecture
+`src/core.mjs`: candidate generation, save edits, resource evaluation and generic ranking. `src/worker.ts`: damage module and worker; isolates expensive simulation. `index.html`: local frontend, account controls, resource assumptions and results. `build.mjs`: pinned upstream build and catalog assembly. `npm test`: helper tests.
+
+## Upstream and licenses
+Arkh (MIT): https://github.com/Arkh-BR/idleon-leaderboards-tracker/tree/24221ef8953df37f0f4fa0c874fb1af9b4939b53
+Toolbox (GPL-3.0): https://github.com/Morta1/IdleonToolbox/tree/98715aef864cde95d06f69af1b9b5accd0cedfe6
+
+The generated combined distribution includes upstream license notices and is GPL-3.0-compatible. Keep both upstream notices intact. The project uses GPL-3.0-only to accommodate Toolbox reuse. No game assets are bundled deliberately; upstream data is used for calculations.
