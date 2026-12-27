@@ -14,7 +14,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Clone and verify source revision
+        run: |
+          git clone --depth 1 --branch main "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
