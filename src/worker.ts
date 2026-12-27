@@ -2,7 +2,8 @@ import { buildGameState } from '@engine/state';
 import { makeCtx } from '@engine/ctx';
 import { MapDispName, MapAFKtarget, MONSTERS } from '@engine/data';
 import { DamageDealed } from '@engine/njs/DamageDealed';
-import { automaticCandidates, changeLevel, decode, inventory, number, evaluateCost } from './core.mjs';
+import { IMPORT_PROTOCOL, automaticCandidates, changeLevel, decode, inventory, number, evaluateCost } from './core.mjs';
+declare const __CATALOG_URL__: string;
 let save:any,catalog:any;
 const skip=new Set(['','PlayerSelect','Z','Nothing','Filler','Unused','fillername']);
 const mapOptions=(MapDispName as string[]).flatMap((name,index)=>!name||skip.has(name)||name.startsWith('Tutorial')||index===43||index===306||!Object.hasOwn(MONSTERS,String(MapAFKtarget[index]))?[]:[{index,name:name.replaceAll('_',' '),world:Math.floor(index/50)+1}]);
@@ -15,9 +16,9 @@ self.onmessage=async({data:m})=>{
  try{
   if(m.type==='load'){
    if(!m.save?.data||!Array.isArray(m.save.charNames)||!m.save.charNames.length)throw Error('Expected Idleon Toolbox Copy for Support JSON (data + charNames). Raw/partial exports are not yet supported.');
-   save=m.save; catalog??=await fetch('./catalog.json').then(r=>{if(!r.ok)throw Error('Catalog unavailable. Run npm run build.');return r.json()});
+   save=m.save; catalog??=await fetch(__CATALOG_URL__).then(r=>{if(!r.ok)throw Error('Catalog unavailable. Run npm run build.');return r.json()});
    const inv=inventory(save.data);
-   emit('loaded',{names:save.charNames,mapOptions,maps:save.charNames.map((_:any,i:number)=>number(decode(save.data['CurrentMap_'+i]))??0),...inv});
+   emit('loaded',{protocol:IMPORT_PROTOCOL,names:save.charNames,mapOptions,maps:save.charNames.map((_:any,i:number)=>number(decode(save.data['CurrentMap_'+i]))??0),...inv});
   }
   if(m.type==='run'){
    if(!save)throw Error('Import a save first.');

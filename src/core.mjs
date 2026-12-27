@@ -1,3 +1,11 @@
+// The import message is a contract between the page and its worker.
+export const IMPORT_PROTOCOL=2;
+export function validateImportResponse(m){
+ if(m.protocol!==IMPORT_PROTOCOL||!Array.isArray(m.mapOptions)||!m.mapOptions.length)
+  throw Error('The page and calculator versions do not match. Refresh the page and import again.');
+ if(!Array.isArray(m.names)||!m.names.length||!Array.isArray(m.maps)||m.maps.length!==m.names.length||!m.bal||typeof m.bal!=='object')
+  throw Error('The calculator returned incomplete account information. Reload and import again.');
+}
 export const number=(x)=>x===null||x===undefined||x===''?null:Number.isFinite(Number(x))?Number(x):null;
 export function decode(v){if(typeof v==='string'&&/^[\s]*[\[{]/.test(v)){return JSON.parse(v)}return v;}
 export function changeLevel(save,key,tab,index,target){

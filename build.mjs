@@ -1,7 +1,8 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, existsSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 const root=dirname(fileURLToPath(import.meta.url));
 const upstreams=[
@@ -24,12 +25,21 @@ const [arkh,toolbox]=upstreams.map(resolveRepo);
 const read=(name)=>JSON.parse(readFileSync(resolve(toolbox,'data/website-data',name),'utf8'));
 const bubbles=read('cauldrons.json'),stamps=read('stamps.json'),table=read('shared-data.json').gameTables.bubbleCost;
 const catalog={bubbles,stamps,table};
-mkdirSync(resolve(root,'dist'),{recursive:true});
-copyFileSync(resolve(root,'index.html'),resolve(root,'dist/index.html'));
-copyFileSync(resolve(root,'src/core.mjs'),resolve(root,'dist/core.mjs'));
-writeFileSync(resolve(root,'dist/catalog.json'),JSON.stringify(catalog));
+// Content-address the assets so a new HTML build never starts a cached older worker.
+const dist=resolve(root,'dist');
+const assetName=(stem,ext,content)=>stem+'.'+createHash('sha256').update(content).digest('hex').slice(0,16)+'.'+ext;
+const catalogJSON=JSON.stringify(catalog), catalogFile=assetName('catalog','json',catalogJSON);
+const core=readFileSync(resolve(root,'src/core.mjs')),coreFile=assetName('core','mjs',core);
 const arkhWeb=resolve(arkh,'web');
-await build({entryPoints:[resolve(root,'src/worker.ts')],bundle:true,platform:'browser',format:'iife',target:'es2022',outfile:resolve(root,'dist/worker.js'),alias:{'@':arkhWeb,'@engine':resolve(arkhWeb,'lib/game')},logLevel:'info'});
+const bundle=await build({entryPoints:[resolve(root,'src/worker.ts')],bundle:true,platform:'browser',format:'iife',target:'es2022',write:false,alias:{'@':arkhWeb,'@engine':resolve(arkhWeb,'lib/game')},define:{__CATALOG_URL__:JSON.stringify('./'+catalogFile)},logLevel:'info'});
+const worker=bundle.outputFiles[0].contents,workerFile=assetName('worker','js',worker);
+const html=readFileSync(resolve(root,'index.html'),'utf8').replace('./core.mjs','./'+coreFile).replace('./worker.js','./'+workerFile);
+rmSync(dist,{recursive:true,force:true});
+mkdirSync(dist,{recursive:true});
+writeFileSync(resolve(dist,'index.html'),html);
+writeFileSync(resolve(dist,coreFile),core);
+writeFileSync(resolve(dist,catalogFile),catalogJSON);
+writeFileSync(resolve(dist,workerFile),worker);
 copyFileSync(resolve(arkh,'LICENSE'),resolve(root,'dist/LICENSE-ARKH'));
 copyFileSync(resolve(toolbox,'LICENSE'),resolve(root,'dist/LICENSE-TOOLBOX'));
 console.log('Built. Run npm start and open http://127.0.0.1:8787.');

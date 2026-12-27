@@ -21,3 +21,11 @@ test('best quantity changes with objective and retains alternatives',async()=>{
  assert.equal(bestPerUpgrade(rows,'gain')[0].target,10);
  assert.equal(bestPerUpgrade(rows,'gain')[0].alternatives.length,1);
 });
+test('stale or incomplete worker responses fail with a clear import error',async()=>{
+ const {IMPORT_PROTOCOL,validateImportResponse}=await import('../src/core.mjs');
+ const good={protocol:IMPORT_PROTOCOL,names:['Example'],maps:[1],mapOptions:[{index:1,name:'Example',world:1}],bal:{}};
+ assert.doesNotThrow(()=>validateImportResponse(good));
+ assert.throws(()=>validateImportResponse({...good,mapOptions:undefined}),/versions do not match/);
+ assert.throws(()=>validateImportResponse({...good,protocol:1}),/versions do not match/);
+ assert.throws(()=>validateImportResponse({...good,maps:[]}),/incomplete account information/);
+});
