@@ -1,0 +1,1 @@
+{"name":"idleon-progression","version":"0.1.0","private":true,"type":"module","scripts":{"build":"node build.mjs","start":"node serve.mjs","test":"node --test test/*.test.mjs"},"devDependencies":{"esbuild":"0.28.2"},"engines":{"node":">=20"}}
