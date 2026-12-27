@@ -8,14 +8,16 @@ export function validateImportResponse(m){
 }
 export const number=(x)=>x===null||x===undefined||x===''?null:Number.isFinite(Number(x))?Number(x):null;
 export function decode(v){if(typeof v==='string'&&/^[\s]*[\[{]/.test(v)){return JSON.parse(v)}return v;}
-export function changeLevel(save,key,tab,index,target){
- const next={...save,data:{...save.data}}, original=save.data[key];
- const field=structuredClone(decode(original));
- if(!field?.[tab]||number(field[tab][index])===null)throw Error('Missing '+key+'['+tab+']['+index+']');
- field[tab][index]=target;
- next.data[key]=typeof original==='string'?JSON.stringify(field):field;
- return next;
+export function changePath(save,key,path,target){
+ const next={...save,data:{...save.data}},original=save.data[key], field=structuredClone(decode(original));
+ let parent=field;
+ for(const i of path.slice(0,-1)){if(parent?.[i]==null)throw Error('Missing '+key+'['+path.join('][')+']');parent=parent[i]}
+ const last=path.at(-1);
+ if(last===undefined||number(parent?.[last])===null)throw Error('Missing '+key+'['+path.join('][')+']');
+ parent[last]=target; next.data[key]=typeof original==='string'?JSON.stringify(field):field;return next;
 }
+export function changeLevel(save,key,tab,index,target){return changePath(save,key,[tab,index],target)}
+export function applyCandidate(save,c){return changePath(save,c.key,c.path??[c.tab,c.index],c.target)}
 export function inventory(data){
  const names=decode(data.ChestOrder), quantities=decode(data.ChestQuantity), bal={};
  if(names&&quantities)for(const ix of Object.keys(names)){const id=names[ix],qty=number(quantities[ix]);if(typeof id==='string'&&id!=='Blank'&&qty!==null)bal[id]=(bal[id]||0)+qty;}
@@ -30,7 +32,7 @@ export function bubbleCost(table,index,level,base,id,factor=1){
  return Math.round(Math.min(table.max,Math.max(1,base*(rate-decay*level/(offset+level))**level*factor)));
 }
 export function coinsCost(stamp,l){const req=stamp.reqItemMultiplicationLevel||1;return Math.floor(stamp.baseCoinCost*Math.max(1.05,stamp.powCoinBase-l/(l+5*req)*.25)**(l*10/req))}
-function upgradeSpecs(save,catalog,factor){
+export function upgradeSpecs(save,catalog,factor){
  const raw=save.data, results=[], bubble=decode(raw.CauldronInfo), stamps=decode(raw.StampLv??raw.StampLevel), limits=decode(raw.StampLvM??raw.StampLevelMAX);
  for(const [tab,color] of ['power','quicc','high-iq','kazam'].entries()){
   for(const v of Object.values(catalog.bubbles[color]||{})){
@@ -54,16 +56,18 @@ function upgradeSpecs(save,catalog,factor){
 // Bounded search: sample a spread of sizes plus the exact largest affordable quantity inside the window.
 // Cost is cumulative from the original save, not the cost of only the last level.
 export const AUTO_MAX_LEVELS=100;
-export function automaticCandidates(save,catalog,factor,stock,rates,completeChest){
+export function automaticCandidates(save,catalog,factor,stock,rates,completeChest, specs=upgradeSpecs(save,catalog,factor)){
  const results=[];
- for(const spec of upgradeSpecs(save,catalog,factor)){
-  const {costAt,cap,...base}=spec, max=Math.min(AUTO_MAX_LEVELS,cap-base.level), all=[],costs={}; let affordable=0;
+ for(const spec of specs){
+  const {costAt,cap,targets,costFor,...base}=spec;
+  if(targets){for(const target of targets)results.push({...base,target,effort:2,costs:costFor(target)});continue}
+  const max=Math.min(AUTO_MAX_LEVELS,cap-base.level), all=[],costs={}; let affordable=0;
   for(let n=1;n<=max;n++){
    for(const [id,c] of Object.entries(costAt(base.level+n-1)))costs[id]={name:c.name,amount:(costs[id]?.amount??0)+c.amount};
    const effort=2+0.05*(n-1); // explicit rough estimate: one menu visit plus repeated clicks
    const c={...base,target:base.level+n,effort,costs:structuredClone(costs)};
    all.push(c);
-   if(evaluateCost(c.costs,stock,rates,effort,completeChest).affordability==='In stock')affordable=n;
+   if(!c.conditional&&evaluateCost(c.costs,stock,rates,effort,completeChest).affordability==='In stock')affordable=n;
   }
   const wanted=new Set([1,2,5,10,25,50,100,max,affordable]);
   for(const n of [...wanted].sort((a,b)=>a-b))if(n>0&&all[n-1])results.push(all[n-1]);
@@ -73,7 +77,7 @@ export function automaticCandidates(save,catalog,factor,stock,rates,completeChes
 export function evaluateCost(costs,stock,rates,effort,completeChest=false){
  let unknown=false,missingRate=false,shortage=false,wait=0,burden=0;
  const details=Object.entries(costs).map(([id,c])=>{
- const held=number(stock[id])??(completeChest&&!/^(Liquid|SailTr|W[67]item|Bits|Coins)/.test(id)?0:null);
+ const held=number(stock[id])??(completeChest&&!/^(Liquid|SailTr|W[67]item|Bits|Coins|MajikPoints|FountainCurrency|HoleSediment|CoveShape|ArcadeGold|AtomParticles|TalentPoints|CardCopies|Unknown)/.test(id)?0:null);
  if(held===null||!Number.isFinite(c.amount)){unknown=true;return {...c,id,held,missing:null}}
  const missing=Math.max(0,c.amount-held); const rate=number(rates[id]); if(missing>0){shortage=true;if(!(rate>0))missingRate=true;else wait+=missing/rate*60;}
  burden+=c.amount/Math.max(held,1);
@@ -82,10 +86,10 @@ export function evaluateCost(costs,stock,rates,effort,completeChest=false){
  return {details,affordability:unknown?'Unknown':shortage?'Missing resources':'In stock',eta:unknown||missingRate?null:effort+wait,burden:unknown?null:burden};
 }
 export function rank(rows,mode){
- const score=r=>mode==='gain'?r.gain:mode==='time'?r.eta===null?null:r.gain/Math.max(1,r.eta):mode==='resource'?r.burden===null?null:r.gain/(1+r.burden):r.eta===null?null:r.gain/(r.effort+0.1*Math.max(0,r.eta-r.effort))/(1+(r.burden??0));
- return rows.map(r=>({...r,score:score(r)})).sort((a,b)=>(b.score??-Infinity)-(a.score??-Infinity)||b.gain-a.gain);
+ const score=r=>mode==='gain'?r.gain:mode==='time'?r.eta===null?null:r.gain/Math.max(1,r.eta):mode==='resource'||mode==='affordable'?r.burden===null?null:r.gain/(1+r.burden):r.eta===null?null:r.gain/(r.effort+0.1*Math.max(0,r.eta-r.effort))/(1+(r.burden??0));
+ const priority=r=>r.affordability==='In stock'?3:r.affordability==='Missing resources'?2:r.affordability==='Unknown'?1:0;
+ return rows.map(r=>({...r,score:score(r)})).sort((a,b)=>(mode==='affordable'?priority(b)-priority(a):0)||(b.score??-Infinity)-(a.score??-Infinity)||b.gain-a.gain);
 }
-
 // Rank quantities using the same scoring rule, then keep one recommendation per upgrade.
 export function bestPerUpgrade(rows,mode){
  const grouped=new Map();

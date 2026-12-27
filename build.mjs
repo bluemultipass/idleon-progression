@@ -24,7 +24,13 @@ function resolveRepo(p){
 const [arkh,toolbox]=upstreams.map(resolveRepo);
 const read=(name)=>JSON.parse(readFileSync(resolve(toolbox,'data/website-data',name),'utf8'));
 const bubbles=read('cauldrons.json'),stamps=read('stamps.json'),table=read('shared-data.json').gameTables.bubbleCost;
-const catalog={bubbles,stamps,table};
+const shared=read('shared-data.json'), holesInfo=read('holesInfo.json');
+const {vialCosts,cosmoUpgrades,holeFountUpg,holesBuildings,randomList2,arcadeShop,saltLicks,towers,atomsInfo,upgradeVault}=shared;
+// Direct dependencies are regenerated from the pinned damage function on every build.
+// Runtime cache inspection in the worker supplements them with transitive dependencies.
+const damageSource=readFileSync(resolve(arkh,'web/lib/game/njs/DamageDealed.ts'),'utf8');
+const damageCalls=[...new Set([...damageSource.matchAll(/\b([A-Za-z_]\w*)\(ctx(?:,|\))/g)].map(m=>m[1]))].sort();
+const catalog={bubbles,stamps,table,vials:read('vials.json'),cards:read('cards.json'),talents:read('talents.json'),vialCosts,cosmoUpgrades,holeFountUpg,holesBuildings,randomList2,arcadeShop,saltLicks,towers,atomsInfo,upgradeVault,holesInfo,damageCalls};
 // Content-address the assets so a new HTML build never starts a cached older worker.
 const dist=resolve(root,'dist');
 const assetName=(stem,ext,content)=>stem+'.'+createHash('sha256').update(content).digest('hex').slice(0,16)+'.'+ext;
