@@ -1,7 +1,10 @@
 # Idleon Progression
 A local, account-specific progression planner. Damage is the first module; the shared save, inventory, resource overrides, simulations and ranking are intended for future domains (AFK, skilling, production). No cloud account access or credentials.
 
-## Run locally
+## Static web deployment
+GitHub Pages serves the built static HTML, JavaScript and catalog. No server or login is required to use it. Repository Settings → Pages → Build and deployment → Source: GitHub Actions. The workflow builds and deploys `dist` on each main push. Once deployed, open https://bluemultipass.github.io/idleon-progression/.
+
+## Run locally (optional)
 Prerequisites: Node.js 20+ and Git. In the cloned project:
 ```sh
 npm install
@@ -14,7 +17,7 @@ Open http://127.0.0.1:8787. The build fetches pinned upstream code/data over Git
 - Recompute baseline and every candidate by mutating one unlocked alchemy bubble or raising a damage-related stamp within its existing cap, with a fresh Arkh state for each simulation. Includes indirect effects that its engine implements. No generic tooltip multipliers substituted for the save.
 - Compare +1 / +5 / +10 / +25 levels, independent gains, conservative nominal resource costs, observed stocks and production estimates. Sort by damage, low effort, time or resource burden. Unknown costs/ETA remain unknown.
 - Scope does not yet include gear, talents, cards, stamp cap raises, cooking or cross-upgrade competition. There is no global optimal plan. Actual discounts, atoms, carry limits and production bottlenecks are not automatically calculated. The price factor is a user assumption; liquids and bits are handled separately. Active time is assumed 2 min per action. Resource gathering waits are added serially, so ETA is a conservative model given supplied rates, not an actual completion forecast. Use in-game prices before buying. Dungeon and runtime forms/buffs are excluded. Some saves may be rejected by strict Arkh migrations; errors are shown instead of fabricated results.
-- No real user save was available for validation. Unit tests verify helper arithmetic and input isolation; a live account comparison and Toolbox damage-engine cross-check remain planned.
+- A privately provided test account was imported successfully, and actual candidate simulations returned positive gains. No account data is stored in this repository. Unit tests verify helper arithmetic and input isolation; comparison against in-game displayed damage and Toolbox damage-engine cross-check remain planned.
 - Special raw IDs are retained because some game item names are placeholders. Sailing, farming, spelunking and other special balances need overrides. The build's cost tables and catalogs are from Toolbox; its full damage engine is not yet integrated.
 
 ## Architecture
