@@ -1,5 +1,5 @@
 // The import message is a contract between the page and its worker.
-export const IMPORT_PROTOCOL=2;
+export const IMPORT_PROTOCOL=3;
 export function validateImportResponse(m){
  if(m.protocol!==IMPORT_PROTOCOL||!Array.isArray(m.mapOptions)||!m.mapOptions.length)
   throw Error('The page and calculator versions do not match. Refresh the page and import again.');
@@ -13,11 +13,11 @@ export function changePath(save,key,path,target){
  let parent=field;
  for(const i of path.slice(0,-1)){if(parent?.[i]==null)throw Error('Missing '+key+'['+path.join('][')+']');parent=parent[i]}
  const last=path.at(-1);
- if(last===undefined||number(parent?.[last])===null)throw Error('Missing '+key+'['+path.join('][')+']');
+ if(last===undefined||parent==null||!Object.hasOwn(parent,last))throw Error('Missing '+key+'['+path.join('][')+']');
  parent[last]=target; next.data[key]=typeof original==='string'?JSON.stringify(field):field;return next;
 }
 export function changeLevel(save,key,tab,index,target){return changePath(save,key,[tab,index],target)}
-export function applyCandidate(save,c){return changePath(save,c.key,c.path??[c.tab,c.index],c.target)}
+export function applyCandidate(save,c){return (c.edits??[{key:c.key,path:c.path??[c.tab,c.index],target:c.target}]).reduce((s,e)=>changePath(s,e.key,e.path,e.target),save)}
 export function inventory(data){
  const names=decode(data.ChestOrder), quantities=decode(data.ChestQuantity), bal={};
  if(names&&quantities)for(const ix of Object.keys(names)){const id=names[ix],qty=number(quantities[ix]);if(typeof id==='string'&&id!=='Blank'&&qty!==null)bal[id]=(bal[id]||0)+qty;}
@@ -38,7 +38,7 @@ export function upgradeSpecs(save,catalog,factor){
   for(const v of Object.values(catalog.bubbles[color]||{})){
    if(!v.bubbleIndex||!v.bubbleName)continue;
    const index=Number(v.bubbleIndex.slice(1)),level=number(bubble?.[tab]?.[index]);
-   if(!(level>0)||!/damage|weapon.power|total.str|total.agi|total.wis|total.luk|all.stat|movement.speed|max.hp|max.mp|crit|bubble.*bonus|bubble.*effect/i.test(v.desc||''))continue;
+   if(!(level>0))continue;
    const items=(v.itemReq||[]).filter(item=>!['Blank','ERROR'].includes(item.rawName)&&item.baseCost>0);
    if(!items.length)continue; // do not imply an upgrade costs nothing when the recipe is absent
    results.push({id:'bubble:'+tab+':'+index,system:'Alchemy',name:v.bubbleName.replaceAll('_',' '),key:'CauldronInfo',tab,index,level,cap:Infinity,notes:'Upgrade on a matching class; confirm real discounted costs and atom eligibility.',costAt:l=>Object.fromEntries(items.map(item=>[item.rawName,{name:/^(SailTr|W[67]item)/.test(item.rawName)?item.rawName:item.name?.replaceAll('_',' ')||item.rawName,amount:bubbleCost(catalog.table,index,l,item.baseCost,item.rawName,factor)}]))});
@@ -47,55 +47,64 @@ export function upgradeSpecs(save,catalog,factor){
  for(const [tab,category] of ['combat','skills','misc'].entries()){
   for(const [idx,v] of Object.entries(catalog.stamps[category]||{})){
    const index=Number(idx),level=number(stamps?.[tab]?.[index]),cap=number(limits?.[tab]?.[index]);
-   if(!(level>0)||!(cap>level)||!/dmg|base(str|agi|wis|luk|hp|mp)|allstat|speed|crit/i.test(v.stat||''))continue;
+   if(!(level>0)||!(cap>level))continue;
    results.push({id:'stamp:'+tab+':'+index,system:'Stamps',name:v.displayName.replaceAll('_',' '),key:raw.StampLv!==undefined?'StampLv':'StampLevel',tab,index,level,cap,notes:'Spend coins within the existing stamp cap; cap-raising upgrades are not modeled.',costAt:l=>({Coins:{name:'Coins (copper units)',amount:coinsCost(v,l)}})});
   }
  }
  return results;
 }
-// Bounded search: sample a spread of sizes plus the exact largest affordable quantity inside the window.
-// Cost is cumulative from the original save, not the cost of only the last level.
-export const AUTO_MAX_LEVELS=100;
-export function automaticCandidates(save,catalog,factor,stock,rates,completeChest, specs=upgradeSpecs(save,catalog,factor)){
+// Exponential probes with exact cumulative costs and a binary-search affordability boundary.
+// A work budget protects the browser from pathological saves; truncation is disclosed per action.
+export const SEARCH_BUDGET=50000;
+export function automaticCandidates(save,catalog,factor,stock,rates,completeChest,specs=upgradeSpecs(save,catalog,factor)){
  const results=[];
  for(const spec of specs){
-  const {costAt,cap,targets,costFor,...base}=spec;
-  if(targets){for(const target of targets)results.push({...base,target,effort:2,costs:costFor(target)});continue}
-  const max=Math.min(AUTO_MAX_LEVELS,cap-base.level), all=[],costs={}; let affordable=0;
-  for(let n=1;n<=max;n++){
-   for(const [id,c] of Object.entries(costAt(base.level+n-1)))costs[id]={name:c.name,amount:(costs[id]?.amount??0)+c.amount};
-   const effort=2+0.05*(n-1); // explicit rough estimate: one menu visit plus repeated clicks
-   const c={...base,target:base.level+n,effort,costs:structuredClone(costs)};
-   all.push(c);
-   if(!c.conditional&&evaluateCost(c.costs,stock,rates,effort,completeChest).affordability==='In stock')affordable=n;
+  const {costAt,cap,targets,costFor,editsFor,...base}=spec;
+  const add=(target,costs,extra={})=>results.push({...base,target,costs,...(editsFor?{edits:editsFor(target)}:{}),...extra});
+  if(targets){for(const target of targets)add(target,costFor(target),{marginal:target===targets[0]});continue}
+  const max=Math.min(SEARCH_BUDGET,Math.floor(cap-base.level));if(!(max>0))continue;
+  const prefix=[{}];let limit=0;
+  function at(n){while(prefix.length<=n){
+   const costs={...prefix.at(-1)};
+   for(const [id,c] of Object.entries(costAt(base.level+prefix.length-1)))costs[id]={name:c.name,amount:(costs[id]?.amount??0)+c.amount};
+   prefix.push(costs);
+  }return prefix[n]}
+  const wanted=new Set(); let low=0,high=0,unknown=false;
+  for(let n=1;;n=Math.min(max,n*2)){
+   wanted.add(n);limit=n;
+   const status=evaluateCost(at(n),stock,rates,0,completeChest).affordability;
+   if(status==='In stock')low=n;else if(status==='Missing resources'){high=n;break}else {unknown=true;if(n>=32)break}
+   if(n===max||base.conditional&&n>=32)break;
   }
-  const wanted=new Set([1,2,5,10,25,50,100,max,affordable]);
-  for(const n of [...wanted].sort((a,b)=>a-b))if(n>0&&all[n-1])results.push(all[n-1]);
+  if(high){while(high-low>1){const mid=Math.floor((low+high)/2);if(evaluateCost(at(mid),stock,rates,0,completeChest).affordability==='In stock')low=mid;else high=mid}if(low)wanted.add(low)}
+  // Include modest stretch targets where the next purchase is already unaffordable.
+  if(limit<max&&!unknown){for(const n of [Math.min(max,Math.max(2,limit*2)),Math.min(max,Math.max(4,limit*4))])wanted.add(n)}
+  if(Number.isFinite(cap)&&max<=500)wanted.add(max);
+  const truncated=(limit===SEARCH_BUDGET&&cap-base.level>SEARCH_BUDGET)||unknown||!!base.conditional;
+  for(const n of [...wanted].sort((a,b)=>a-b))add(base.level+n,at(n),{marginal:n===1,searchTruncated:truncated,affordableBoundary:n===low&&!unknown&&!base.conditional});
  }
  return results;
 }
-export function evaluateCost(costs,stock,rates,effort,completeChest=false){
- let unknown=false,missingRate=false,shortage=false,wait=0,burden=0;
+export function evaluateCost(costs,stock,_rates,_effort,completeChest=false){
+ let unknown=false,shortage=false,burden=0;
  const details=Object.entries(costs).map(([id,c])=>{
- const held=number(stock[id])??(completeChest&&!/^(Liquid|SailTr|W[67]item|Bits|Coins|MajikPoints|FountainCurrency|HoleSediment|CoveShape|ArcadeGold|AtomParticles|TalentPoints|CardCopies|Unknown)/.test(id)?0:null);
- if(held===null||!Number.isFinite(c.amount)){unknown=true;return {...c,id,held,missing:null}}
- const missing=Math.max(0,c.amount-held); const rate=number(rates[id]); if(missing>0){shortage=true;if(!(rate>0))missingRate=true;else wait+=missing/rate*60;}
+ const held=number(stock[id])??(completeChest&&!/^(Liquid|SailTr|W[67]item|Bits|Coins|MajikPoints|FountainCurrency|HoleSediment|CoveShape|ArcadeGold|AtomParticles|TalentPoints|CardCopies|Unknown|Meal:|POBox|Statue:|Artifact:|Essence:|Bone:|Amber)/.test(id)?0:null);
+ if(held===null||!Number.isFinite(c.amount)||c.amount<0){unknown=true;return {...c,id,held,missing:null}}
+ const missing=Math.max(0,c.amount-held);if(missing>0)shortage=true;
  burden+=c.amount/Math.max(held,1);
  return {...c,id,held,missing};
  });
- return {details,affordability:unknown?'Unknown':shortage?'Missing resources':'In stock',eta:unknown||missingRate?null:effort+wait,burden:unknown?null:burden};
+ return {details,affordability:shortage?'Missing resources':unknown?'Unknown':'In stock',burden:unknown?null:burden};
 }
 export function rank(rows,mode){
- const score=r=>mode==='gain'?r.gain:mode==='time'?r.eta===null?null:r.gain/Math.max(1,r.eta):mode==='resource'||mode==='affordable'?r.burden===null?null:r.gain/(1+r.burden):r.eta===null?null:r.gain/(r.effort+0.1*Math.max(0,r.eta-r.effort))/(1+(r.burden??0));
- const priority=r=>r.affordability==='In stock'?3:r.affordability==='Missing resources'?2:r.affordability==='Unknown'?1:0;
- return rows.map(r=>({...r,score:score(r)})).sort((a,b)=>(mode==='affordable'?priority(b)-priority(a):0)||(b.score??-Infinity)-(a.score??-Infinity)||b.gain-a.gain);
+ const eligible=r=>r.affordability==='In stock'||r.affordability==='Estimated in stock';
+ const filtered=rows.filter(r=>mode==='marginal'?r.marginal:mode==='maxAffordable'?eligible(r):true);
+ const score=r=>mode==='gain'||mode==='marginal'||mode==='maxAffordable'?r.gain:r.burden===null||r.burden===undefined?null:r.burden===0?Infinity:r.gain/r.burden;
+ const priority=r=>r.affordability==='In stock'?4:r.affordability==='Estimated in stock'?3:r.affordability==='Missing resources'?2:1;
+ return filtered.map(r=>({...r,score:score(r)})).sort((a,b)=>(mode==='affordable'?priority(b)-priority(a):0)||(b.score??-Infinity)-(a.score??-Infinity)||b.gain-a.gain||a.id.localeCompare(b.id)||a.target-b.target);
 }
-// Rank quantities using the same scoring rule, then keep one recommendation per upgrade.
 export function bestPerUpgrade(rows,mode){
  const grouped=new Map();
- for(const r of rank(rows,mode)){
-  if(!grouped.has(r.id))grouped.set(r.id,{...r,alternatives:[]});
-  else grouped.get(r.id).alternatives.push(r);
- }
+ for(const r of rank(rows,mode))if(!grouped.has(r.id))grouped.set(r.id,{...r,alternatives:rows.filter(x=>x.id===r.id&&x.target!==r.target)});
  return [...grouped.values()];
 }

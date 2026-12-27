@@ -24,7 +24,7 @@ test('coverage preserves new unknown engine dependency and flags conditional act
  assert.ok(groups.some(g=>g.family==='The Hole'));
  const c={conditional:true,costs:{MajikPoints:{name:'Points',amount:1}},effort:2};
  assert.equal(candidateEvaluation(c,{MajikPoints:3},{},true).affordability,'Check availability');
- assert.equal(candidateEvaluation(c,{MajikPoints:3},{},true).eta,null);
+ assert.equal(candidateEvaluation(c,{MajikPoints:3},{},true).stockStatus,'In stock');
  assert.equal(evaluateCost(c.costs,{}, {},2,true).affordability,'Unknown');
 });
 test('new registry currencies are read from the account rather than chest',()=>{
@@ -41,7 +41,7 @@ test('card copy action spends the incremental copies, not current count',()=>{
  const card=automaticCandidates(save,catalog,1,{}, {},true,specs).find(x=>x.system==='Cards');
  assert.equal(card.target,21);assert.equal(card.costs['CardCopies:x'].amount,10);
  assert.equal(applyCandidate(save,card).data.Cards0.x,21);
- assert.equal(candidateEvaluation(card,{}, {'CardCopies:x':10},true).eta,62);
+ assert.equal(candidateEvaluation(card,{}, {},true).affordability,'Missing resources');
 });
 test('affordable efficiency prioritizes verified stock without time estimates',async()=>{
  const {rank}=await import('../src/core.mjs');
@@ -57,4 +57,18 @@ test('salt, atom, and vault adapters honor base caps and account prerequisites',
  assert.equal(specs.find(x=>x.system==='Atoms').costAt(1).AtomParticles.amount,6);
  assert.equal(specs.find(x=>x.system==='Upgrade Vault').costAt(1).Coins.amount,19);
  assert.equal(specs.find(x=>x.system==='Atoms').cap,20);
+});
+
+test('food action edits the slot and quantity together while preserving the original',()=>{const raw={EquipOrder_0:[[],[],['Blank']],EquipQTY_0:[[],[],[0]],FoodSlO_0:1,ChestOrder:['Bullet'],ChestQuantity:[100]};const save={data:raw};const catalog={items:{Bullet:{displayName:'Bullet',Type:'BOOST_FOOD',Effect:'WeaponPowerBoosts'}},bubbles:{},stamps:{}};const specs=registrySpecs({save,raw,catalog,calls:[],player:0,factor:1});const c=automaticCandidates(save,catalog,1,{Bullet:100},{},true,specs).find(x=>x.system==='Food');assert.ok(c);const changed=applyCandidate(save,c);assert.equal(changed.data.EquipOrder_0[2][0],'Bullet');assert.equal(changed.data.EquipQTY_0[2][0],1);assert.equal(raw.EquipOrder_0[2][0],'Blank');assert.equal(candidateEvaluation(c,{Bullet:100},{},true).affordability,'In stock')});
+test('nominal prices never masquerade as verified affordability',()=>{const c={costConfidence:'estimated',costs:{Copper:{name:'Copper',amount:5}}};assert.equal(candidateEvaluation(c,{Copper:10},{},true).affordability,'Estimated in stock')});
+test('late-game adapters use verified paths and nominal costs',()=>{
+ const raw={Summon:[[2],[],[100]],Grimoire:[2],Research:[[1]],Spelunk:[[],[],[],[],[100], [2]],OptLacc:Array(334).fill(10)};
+ const catalog={bubbles:{},stamps:{},summoningUpgrades:[{name:'Test',cost:10,costExponent:2,colour:0,maxLvl:10}],grimoire:[{name:'Test',x1:10,x2:1.1,x4:10,unlockLevel:0,boneType:0}],researchGrid:[{name:'Test',maxLv:3}],spelunkingUpgrades:[{name:'Test',x1:2,x2:2,x3:10,x7:0,x8:0}]};
+ const calls=[{name:'Summoning',args:['SummUpgBonus',0]},{name:'Summoning',args:['GrimoireUpgBonus',0]},{name:'ResearchStuff',args:['Grid_Bonus',0]},{name:'Spelunk',args:['ShopUpgBonus',0]}];
+ const specs=registrySpecs({save:{data:raw},raw,catalog,calls,player:0,factor:1});
+ assert.equal(specs.find(x=>x.system==='Summoning').costAt(2)['Essence:0'].amount,40);
+ assert.equal(specs.find(x=>x.system==='Grimoire').path[0],0);
+ assert.equal(specs.find(x=>x.system==='Research grid').conditional,true);
+ assert.equal(specs.find(x=>x.system==='Spelunking').costAt(2).Amber.amount,38);
+ assert.equal(mechanicStocks(raw)['Essence:0'],100);assert.equal(mechanicStocks(raw).Amber,100);
 });
