@@ -1,8 +1,11 @@
 import { buildGameState } from '@engine/state';
 import { makeCtx } from '@engine/ctx';
+import { MapDispName, MapAFKtarget, MONSTERS } from '@engine/data';
 import { DamageDealed } from '@engine/njs/DamageDealed';
-import { candidates, changeLevel, decode, inventory, number, evaluateCost } from './core.mjs';
+import { automaticCandidates, changeLevel, decode, inventory, number, evaluateCost } from './core.mjs';
 let save:any,catalog:any;
+const skip=new Set(['','PlayerSelect','Z','Nothing','Filler','Unused','fillername']);
+const mapOptions=(MapDispName as string[]).flatMap((name,index)=>!name||skip.has(name)||name.startsWith('Tutorial')||index===43||index===306||!Object.hasOwn(MONSTERS,String(MapAFKtarget[index]))?[]:[{index,name:name.replaceAll('_',' '),world:Math.floor(index/50)+1}]);
 const emit=(type:string,payload:any)=>self.postMessage({type,...payload});
 function max(env:any,player:number,map:number){
  const state=buildGameState(env),ctx=makeCtx(state,{player,map});
@@ -14,16 +17,16 @@ self.onmessage=async({data:m})=>{
    if(!m.save?.data||!Array.isArray(m.save.charNames)||!m.save.charNames.length)throw Error('Expected Idleon Toolbox Copy for Support JSON (data + charNames). Raw/partial exports are not yet supported.');
    save=m.save; catalog??=await fetch('./catalog.json').then(r=>{if(!r.ok)throw Error('Catalog unavailable. Run npm run build.');return r.json()});
    const inv=inventory(save.data);
-   emit('loaded',{names:save.charNames,maps:save.charNames.map((_:any,i:number)=>number(decode(save.data['CurrentMap_'+i]))??0),...inv});
+   emit('loaded',{names:save.charNames,mapOptions,maps:save.charNames.map((_:any,i:number)=>number(decode(save.data['CurrentMap_'+i]))??0),...inv});
   }
   if(m.type==='run'){
    if(!save)throw Error('Import a save first.');
-   const {player,map,step,factor,stock,rates,completeChest}=m;
-   if(map===43||map===306)throw Error('Special arena/Clamworks maps are excluded. Choose a normal combat map.');
+   const {player,map,factor,stock,rates,completeChest}=m;
+   if(!mapOptions.some(m=>m.index===map))throw Error('Choose a supported map.');
    const baseline=max(save,player,map);
    if(!(baseline>0))throw Error('Baseline damage must be positive. Dungeon/runtime damage not supported.');
    emit('baseline',{baseline});
-   const all=candidates(save,catalog,step,factor),rows:any[]=[],failures:any[]=[];
+   const all=automaticCandidates(save,catalog,factor,stock,rates,completeChest),rows:any[]=[],failures:any[]=[];
    for(let i=0;i<all.length;i++){
     const c=all[i];
     try{

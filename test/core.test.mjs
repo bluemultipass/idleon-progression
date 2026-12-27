@@ -4,3 +4,20 @@ test('inventory aggregates stacks and coins',()=>assert.deepEqual(inventory({Che
 test('unknown cost stays unknown, stock and rate are used',()=>{const cost={Copper:{name:'Copper',amount:100}};assert.equal(evaluateCost(cost,{}, {},2).eta,null);assert.equal(evaluateCost(cost,{Copper:40},{Copper:60},2).eta,62);assert.equal(evaluateCost(cost,{Copper:100},{},2).eta,2)});
 test('cost formulas basic checks',()=>{const t={liquidStep:20,lowRate:1.35,lowDecay:.3,lowOffset:50,highAboveIndex:14,max:1e9};assert.equal(bubbleCost(t,1,40,5,'Liquid1'),7);assert.equal(bubbleCost(t,1,0,100,'Copper'),100);assert.equal(coinsCost({baseCoinCost:10,powCoinBase:1.2,reqItemMultiplicationLevel:5},0),10)});
 test('rank unknown time after known',()=>{const rows=[{gain:20,eta:null,effort:2},{gain:2,eta:2,effort:2}];assert.equal(rank(rows,'low')[0].gain,2);assert.equal(rank(rows,'gain')[0].gain,20)});
+test('automatic quantities include exact affordable breakpoint and stamp cap',async()=>{
+ const {automaticCandidates}=await import('../src/core.mjs');
+ const save={data:{CauldronInfo:[[0,1]],StampLv:[[1]],StampLvM:[[4]]}};
+ const catalog={bubbles:{power:{b:{bubbleIndex:'b1',bubbleName:'DAMAGE',desc:'damage',itemReq:[{rawName:'Liquid1',baseCost:10,name:'Liquid'}]}}},stamps:{combat:{0:{displayName:'POW',stat:'dmg',baseCoinCost:10,powCoinBase:1.2,reqItemMultiplicationLevel:5}}},table:{liquidStep:20}};
+ const list=automaticCandidates(save,catalog,1,{Liquid1:35,Coins:10000},{},true);
+ const affordable=list.find(r=>r.id==='bubble:0:1'&&r.target===4);
+ assert.equal(affordable.costs.Liquid1.amount,30);
+ assert.ok(list.some(r=>r.id==='stamp:0:0'&&r.target===4));
+ assert.ok(list.filter(r=>r.id==='stamp:0:0').every(r=>r.target<=4));
+});
+test('best quantity changes with objective and retains alternatives',async()=>{
+ const {bestPerUpgrade}=await import('../src/core.mjs');
+ const rows=[{id:'a',target:2,gain:2,eta:2,effort:2,burden:.1},{id:'a',target:10,gain:4,eta:100,effort:2,burden:5},{id:'b',target:2,gain:1,eta:2,effort:2,burden:.2}];
+ assert.equal(bestPerUpgrade(rows,'low')[0].target,2);
+ assert.equal(bestPerUpgrade(rows,'gain')[0].target,10);
+ assert.equal(bestPerUpgrade(rows,'gain')[0].alternatives.length,1);
+});

@@ -26,6 +26,7 @@ const bubbles=read('cauldrons.json'),stamps=read('stamps.json'),table=read('shar
 const catalog={bubbles,stamps,table};
 mkdirSync(resolve(root,'dist'),{recursive:true});
 copyFileSync(resolve(root,'index.html'),resolve(root,'dist/index.html'));
+copyFileSync(resolve(root,'src/core.mjs'),resolve(root,'dist/core.mjs'));
 writeFileSync(resolve(root,'dist/catalog.json'),JSON.stringify(catalog));
 const arkhWeb=resolve(arkh,'web');
 await build({entryPoints:[resolve(root,'src/worker.ts')],bundle:true,platform:'browser',format:'iife',target:'es2022',outfile:resolve(root,'dist/worker.js'),alias:{'@':arkhWeb,'@engine':resolve(arkhWeb,'lib/game')},logLevel:'info'});

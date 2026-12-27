@@ -22,27 +22,43 @@ export function bubbleCost(table,index,level,base,id,factor=1){
  return Math.round(Math.min(table.max,Math.max(1,base*(rate-decay*level/(offset+level))**level*factor)));
 }
 export function coinsCost(stamp,l){const req=stamp.reqItemMultiplicationLevel||1;return Math.floor(stamp.baseCoinCost*Math.max(1.05,stamp.powCoinBase-l/(l+5*req)*.25)**(l*10/req))}
-export function candidates(save,catalog,step,factor=1){
+function upgradeSpecs(save,catalog,factor){
  const raw=save.data, results=[], bubble=decode(raw.CauldronInfo), stamps=decode(raw.StampLv??raw.StampLevel), limits=decode(raw.StampLvM??raw.StampLevelMAX);
- const colors=['power','quicc','high-iq','kazam'];
- for(let tab=0;tab<colors.length;tab++){
- const list=catalog.bubbles[colors[tab]]||{};
- for(const v of Object.values(list)){
- if(!v.bubbleIndex||!v.bubbleName)continue;
- const index=Number(v.bubbleIndex.slice(1)); const l=number(bubble?.[tab]?.[index]); 
- if(!(l>0)||!/damage|weapon.power|total.str|total.agi|total.wis|total.luk|all.stat|movement.speed|max.hp|max.mp|crit|bubble.*bonus|bubble.*effect/i.test(v.desc||''))continue;
- const target=l+step, costs={};
- for(const item of v.itemReq||[]){if(['Blank','ERROR'].includes(item.rawName)||!(item.baseCost>0))continue; let amount=0;for(let k=l;k<target;k++)amount+=bubbleCost(catalog.table,index,k,item.baseCost,item.rawName,factor);costs[item.rawName]={name:/^(SailTr|W[67]item)/.test(item.rawName)?item.rawName:item.name?.replaceAll('_',' ')||item.rawName,amount};}
- results.push({id:'bubble:'+tab+':'+index,system:'Alchemy',name:v.bubbleName.replaceAll('_',' '),key:'CauldronInfo',tab,index,level:l,target,costs,effort:2,notes:'Upgrade on a matching class; confirm real discounted costs and atom eligibility.'})
- }
+ for(const [tab,color] of ['power','quicc','high-iq','kazam'].entries()){
+  for(const v of Object.values(catalog.bubbles[color]||{})){
+   if(!v.bubbleIndex||!v.bubbleName)continue;
+   const index=Number(v.bubbleIndex.slice(1)),level=number(bubble?.[tab]?.[index]);
+   if(!(level>0)||!/damage|weapon.power|total.str|total.agi|total.wis|total.luk|all.stat|movement.speed|max.hp|max.mp|crit|bubble.*bonus|bubble.*effect/i.test(v.desc||''))continue;
+   const items=(v.itemReq||[]).filter(item=>!['Blank','ERROR'].includes(item.rawName)&&item.baseCost>0);
+   if(!items.length)continue; // do not imply an upgrade costs nothing when the recipe is absent
+   results.push({id:'bubble:'+tab+':'+index,system:'Alchemy',name:v.bubbleName.replaceAll('_',' '),key:'CauldronInfo',tab,index,level,cap:Infinity,notes:'Upgrade on a matching class; confirm real discounted costs and atom eligibility.',costAt:l=>Object.fromEntries(items.map(item=>[item.rawName,{name:/^(SailTr|W[67]item)/.test(item.rawName)?item.rawName:item.name?.replaceAll('_',' ')||item.rawName,amount:bubbleCost(catalog.table,index,l,item.baseCost,item.rawName,factor)}]))});
+  }
  }
  for(const [tab,category] of ['combat','skills','misc'].entries()){
- for(const [idx,v] of Object.entries(catalog.stamps[category]||{})){
- const index=Number(idx),l=number(stamps?.[tab]?.[index]),cap=number(limits?.[tab]?.[index]);
- if(!(l>0)||!(cap>l)||!/dmg|base(str|agi|wis|luk|hp|mp)|allstat|speed|crit/i.test(v.stat||''))continue;
- const target=Math.min(cap,l+step);let cost=0;for(let k=l;k<target;k++)cost+=coinsCost(v,k);
- results.push({id:'stamp:'+tab+':'+index,system:'Stamps',name:v.displayName.replaceAll('_',' '),key:raw.StampLv!==undefined?'StampLv':'StampLevel',tab,index,level:l,target,costs:{Coins:{name:'Coins (copper units)',amount:cost}},effort:2,notes:'Spend coins within the existing stamp cap; cap-raising upgrades are not modeled.'})
+  for(const [idx,v] of Object.entries(catalog.stamps[category]||{})){
+   const index=Number(idx),level=number(stamps?.[tab]?.[index]),cap=number(limits?.[tab]?.[index]);
+   if(!(level>0)||!(cap>level)||!/dmg|base(str|agi|wis|luk|hp|mp)|allstat|speed|crit/i.test(v.stat||''))continue;
+   results.push({id:'stamp:'+tab+':'+index,system:'Stamps',name:v.displayName.replaceAll('_',' '),key:raw.StampLv!==undefined?'StampLv':'StampLevel',tab,index,level,cap,notes:'Spend coins within the existing stamp cap; cap-raising upgrades are not modeled.',costAt:l=>({Coins:{name:'Coins (copper units)',amount:coinsCost(v,l)}})});
+  }
  }
+ return results;
+}
+// Bounded search: sample a spread of sizes plus the exact largest affordable quantity inside the window.
+// Cost is cumulative from the original save, not the cost of only the last level.
+export const AUTO_MAX_LEVELS=100;
+export function automaticCandidates(save,catalog,factor,stock,rates,completeChest){
+ const results=[];
+ for(const spec of upgradeSpecs(save,catalog,factor)){
+  const {costAt,cap,...base}=spec, max=Math.min(AUTO_MAX_LEVELS,cap-base.level), all=[],costs={}; let affordable=0;
+  for(let n=1;n<=max;n++){
+   for(const [id,c] of Object.entries(costAt(base.level+n-1)))costs[id]={name:c.name,amount:(costs[id]?.amount??0)+c.amount};
+   const effort=2+0.05*(n-1); // explicit rough estimate: one menu visit plus repeated clicks
+   const c={...base,target:base.level+n,effort,costs:structuredClone(costs)};
+   all.push(c);
+   if(evaluateCost(c.costs,stock,rates,effort,completeChest).affordability==='In stock')affordable=n;
+  }
+  const wanted=new Set([1,2,5,10,25,50,100,max,affordable]);
+  for(const n of [...wanted].sort((a,b)=>a-b))if(n>0&&all[n-1])results.push(all[n-1]);
  }
  return results;
 }
@@ -58,6 +74,16 @@ export function evaluateCost(costs,stock,rates,effort,completeChest=false){
  return {details,affordability:unknown?'Unknown':shortage?'Missing resources':'In stock',eta:unknown||missingRate?null:effort+wait,burden:unknown?null:burden};
 }
 export function rank(rows,mode){
- const score=r=>mode==='gain'?r.gain:mode==='time'?r.eta===null?null:r.gain/Math.max(1,r.eta):mode==='resource'?r.burden===null?null:r.gain/(1+r.burden):r.eta===null?null:r.gain/(r.effort+0.1*Math.max(0,r.eta-r.effort));
+ const score=r=>mode==='gain'?r.gain:mode==='time'?r.eta===null?null:r.gain/Math.max(1,r.eta):mode==='resource'?r.burden===null?null:r.gain/(1+r.burden):r.eta===null?null:r.gain/(r.effort+0.1*Math.max(0,r.eta-r.effort))/(1+(r.burden??0));
  return rows.map(r=>({...r,score:score(r)})).sort((a,b)=>(b.score??-Infinity)-(a.score??-Infinity)||b.gain-a.gain);
+}
+
+// Rank quantities using the same scoring rule, then keep one recommendation per upgrade.
+export function bestPerUpgrade(rows,mode){
+ const grouped=new Map();
+ for(const r of rank(rows,mode)){
+  if(!grouped.has(r.id))grouped.set(r.id,{...r,alternatives:[]});
+  else grouped.get(r.id).alternatives.push(r);
+ }
+ return [...grouped.values()];
 }
